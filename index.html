@@ -204,7 +204,50 @@ textarea { flex: 1; height: 100%; background: transparent; color: #38bdf8; borde
 
   <div class="editor-wrap">
     <div class="line-nums" id="lnums"><div class="ln-row">1</div></div>
-    <textarea id="ed" oninput="onEdit()" onscroll="syncScroll()" placeholder="اكتب الكود هنا أو افتح Tools..."></textarea>
+    <textarea id="ed" oninput="onEdit()" onscroll="syncScroll()" placeholder="اكتب الكود هنا أو افتح Tools...">LXI SP, 2FFFH
+LXI H, 2800H
+MVI A, 7FH
+ADI 02H
+PUSH PSW
+MVI A, 00H
+XRA A
+CALL SUB_CHK
+STA 2802H
+
+LXI H, 1234H
+SHLD 2805H
+LXI H, 0000H
+LHLD 2805H
+
+LXI D, 2810H
+XCHG
+
+LXI B, 2812H
+MVI A, 0A5H
+STAX B
+LDAX B
+STA 2813H
+
+MVI A, 05H
+SUI 05H
+JZ PASS_ALL
+JMP DEAD_BLOCK
+
+SUB_CHK:
+        POP PSW
+        MOV M, A
+        INX H
+        RET
+
+DEAD_BLOCK:
+        MVI A, 0FFH
+        STA 2820H
+        HLT
+
+PASS_ALL:
+        MVI A, 01H
+        STA 2820H
+        HLT</textarea>
   </div>
 
   <div class="btns">
@@ -223,7 +266,7 @@ textarea { flex: 1; height: 100%; background: transparent; color: #38bdf8; borde
   <div class="title"><span>ADDRESS HALL (MEMORY & PORTS)</span><span style="font-family:sans-serif;">صالة العناوين</span></div>
   <div class="mbar">
     <input class="minp-addr" id="ma" placeholder="2000-200D">
-    <input class="minp-val" id="mv" placeholder="Data 5A" maxlength="3">
+    <input class="minp-val" id="mv" placeholder="Data 5A" maxlength="4">
     <button type="button" class="mbtn" onclick="setM()">+ ADD / SET</button>
   </div>
   <div class="addr-hall" id="hall"></div>
@@ -232,7 +275,7 @@ textarea { flex: 1; height: 100%; background: transparent; color: #38bdf8; borde
 <script>
 var R = {A:0, B:0, C:0, D:0, E:0, H:0, L:0, PC:0, SP:65535};
 var F = {S:0, Z:0, AC:0, P:0, CY:0};
-var M = {}, P = {}, lastAddr = -1, errLine = -1, hasErrStatus = false;
+var M = {}, P = {}, callStack = [], lastAddr = -1, errLine = -1, hasErrStatus = false;
 
 var NM = {A:'المُراكم A', B:'السجل B', C:'السجل C', D:'السجل D', E:'السجل E', H:'السجل H', L:'السجل L', M:'الذاكرة M (HL)'};
 var PR = {B:'زوج BC', D:'زوج DE', H:'زوج HL', SP:'مؤشر المكدس SP'};
@@ -268,14 +311,14 @@ var DESC = {
   JMP:'قفز غير مشروط إلى العنوان أو التسمية المحددة',
   JZ:'قفز إذا كان علم الصفر Z = 1', JNZ:'قفز إذا كان علم الصفر Z = 0',
   JC:'قفز إذا كان علم الحمل CY = 1', JNC:'قفز إذا كان علم الحمل CY = 0',
-  JP:'قفز إذا كانت النتيجة موجبة أو صفرية (S = 0)', JM:'قفز إذا كانت النتيجة سالبة (S = 1)',
+  JP:'قفز إذا كانت النتيجة موجبة أو صفرية (علم الإشارة S = 0)', JM:'قفز إذا كانت النتيجة سالبة (علم الإشارة S = 1)',
   JPE:'قفز إذا كان عدد الوحدات زوجياً (علم التكافؤ P = 1)', JPO:'قفز إذا كان عدد الوحدات فردياً (علم التكافؤ P = 0)',
-  CALL:'استدعاء برنامج فرعي غير مشروط وحفظ عنوان العودة في المكدس',
+  CALL:'استدعاء برنامج فرعي غير مشروط وحفظ نقطة العودة',
   CZ:'استدعاء برنامج فرعي إذا كان Z = 1', CNZ:'استدعاء برنامج فرعي إذا كان Z = 0',
   CC:'استدعاء برنامج فرعي إذا كان CY = 1', CNC:'استدعاء برنامج فرعي إذا كان CY = 0',
   CP:'استدعاء برنامج فرعي إذا كان S = 0', CM:'استدعاء برنامج فرعي إذا كان S = 1',
   CPE:'استدعاء برنامج فرعي إذا كان P = 1', CPO:'استدعاء برنامج فرعي إذا كان P = 0',
-  RET:'عودة غير مشروطة من البرنامج الفرعي عبر المكدس SP',
+  RET:'عودة غير مشروطة من البرنامج الفرعي',
   RZ:'عودة من البرنامج الفرعي إذا كان Z = 1', RNZ:'عودة من البرنامج الفرعي إذا كان Z = 0',
   RC:'عودة من البرنامج الفرعي إذا كان CY = 1', RNC:'عودة من البرنامج الفرعي إذا كان CY = 0',
   RP:'عودة من البرنامج الفرعي إذا كان S = 0', RM:'عودة من البرنامج الفرعي إذا كان S = 1',
@@ -404,7 +447,7 @@ function doDAA() {
   } else {
     F.AC = 0;
   }
-  if (a > 0x99 || cy === 1) {
+  if (((a + add) & 255) > 0x99 || (a + add) > 255 || cy === 1) {
     add += 0x60;
     cy = 1;
   }
@@ -435,9 +478,14 @@ function isValidLabel(s) {
   if ((s in DESC) || (s in NM) || (s in PR) || s === 'PSW') return false;
   return true;
 }
-function cln(s) { return (s && s.slice(-1)==='H') ? s.slice(0,-1) : (s||''); }
+function cln(s) {
+  var c = (s && s.slice(-1)==='H') ? s.slice(0,-1) : (s||'');
+  c = c.replace(/^0+(?=[0-9A-F])/, '');
+  return c;
+}
 function isHex(s, max) {
-  var c = cln(s); if (c.length < 1 || c.length > max) return false;
+  var c = cln(s);
+  if (c.length < 1 || c.length > max) return false;
   for (var i=0; i<c.length; i++) if ('0123456789ABCDEF'.indexOf(c.charAt(i)) === -1) return false;
   return true;
 }
@@ -494,7 +542,7 @@ function setM() {
   var rawA = document.getElementById('ma').value.trim().toUpperCase();
   var rawV = cln(document.getElementById('mv').value.trim().toUpperCase());
   if (!rawA || !isHex(rawV, 2)) {
-    setStatus('تحقق من إدخال القيمة (Hex حتى خانتين مثل 01 أو 5A).', '#f87171', true);
+    setStatus('تحقق من إدخال القيمة (Hex حتى خانتين مثل 01 أو 5A أو 0FFH).', '#f87171', true);
     return;
   }
   var v = parseInt(rawV, 16) & 255;
@@ -575,6 +623,7 @@ function explain() {
 
 function run() {
   errLine = -1;
+  callStack = [];
   renderLineNums();
   var lines = document.getElementById('ed').value.split('\n');
   var labels = {}, parsedLines = [];
@@ -658,9 +707,9 @@ function run() {
       }
 
       if (checkCond(op)) {
-        push16((i + 1) & 65535);
-        R.PC = cTargetAddr;
         if (cDestIdx !== -1) {
+          callStack.push(i + 1);
+          R.PC = cTargetAddr;
           i = cDestIdx;
           continue;
         } else {
@@ -675,13 +724,13 @@ function run() {
 
     if ((op in RET_OPS) && p.length === 1) {
       if (checkCond(op)) {
-        var retAddr = pop16();
-        R.PC = retAddr;
-        if (retAddr < parsedLines.length) {
-          i = retAddr;
+        if (callStack.length > 0) {
+          var nextIdx = callStack.pop();
+          R.PC = nextIdx & 65535;
+          i = nextIdx;
           continue;
         } else {
-          setStatus('تمت العودة إلى العنوان ' + hx(retAddr, 4) + 'H.', '#38bdf8', false);
+          setStatus('تمت العودة (لا يوجد عنوان محفوظ في مكدس الاستدعاء).', '#38bdf8', false);
           ui();
           return;
         }
@@ -709,7 +758,7 @@ function run() {
     else if (op==='SPHL' && p.length===1) { R.SP=getHL(); }
     else if (op==='PCHL' && p.length===1) { R.PC=getHL(); }
     else if (op==='PUSH' && p.length===2 && (p[1] in STK_PR)) {
-      if (p[1]==='PSW') push16((R.A<<8)|getFlagsByte());
+      if (p[1]==='PSW') push16(((R.A & 255) << 8) | getFlagsByte());
       else push16(getPair(p[1]));
     } else if (op==='POP' && p.length===2 && (p[1] in STK_PR)) {
       var pv = pop16();
@@ -759,7 +808,7 @@ function run() {
 }
 
 function rst() {
-  R={A:0,B:0,C:0,D:0,E:0,H:0,L:0,PC:0,SP:65535}; F={S:0,Z:0,AC:0,P:0,CY:0}; M={}; P={}; lastAddr=-1; errLine=-1;
+  R={A:0,B:0,C:0,D:0,E:0,H:0,L:0,PC:0,SP:65535}; F={S:0,Z:0,AC:0,P:0,CY:0}; M={}; P={}; callStack=[]; lastAddr=-1; errLine=-1;
   renderLineNums();
   ui();
   setStatus('تم التصفير.', '#38bdf8', false);
